@@ -5,6 +5,7 @@
 
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/limits.h>
 #include <pthread.h>
@@ -24,12 +25,30 @@
 static void list_devices(){
 	DIR *dir;
 	struct dirent *ent;
-    char path[1024];
+    char path[PATH_MAX];
     printf("Searching for input devices:\n");
     if ((dir = opendir("/dev/input/")) != NULL) {
         while ((ent = readdir(dir)) != NULL) {
             if (strncmp(ent->d_name, "event", 5) == 0) { // does it start with event?
-				printf("/dev/input/%s\n", ent->d_name);
+
+				sprintf(path, "/dev/input/%s", ent->d_name);
+                int fd = open(path, O_RDONLY);
+                if (fd < 0) {
+                    continue;
+                }
+
+				struct input_id id;
+                if (ioctl(fd, EVIOCGID, &id) < 0) {
+                    close(fd);
+                    continue;
+                }
+
+                char phys[256] = "";
+                ioctl(fd, EVIOCGPHYS(sizeof(phys)), phys);
+
+                printf("[ 0x%04x:0x%04x ] %s: %s\n", id.vendor, id.product, phys,
+                       path);
+                close(fd);
             }
         }
         closedir(dir);
@@ -57,6 +76,7 @@ int main(int argc, char *argv[]){
 	
 	int fd = open(argv[1], O_RDONLY);
 	if (fd < 0) {
+		fprintf(stderr, "Failed to open device: %s\n", strerror(errno));
         perror("Failed to open device");
         exit(1);
     }
@@ -69,7 +89,7 @@ int main(int argc, char *argv[]){
 			noktabasili = ev.value;
 			continue;
 		}
-		if(!noktabasili || ev.value != 1){
+		if(!noktabasili || !(ev.value > 0)){
 			continue;
 		}
 		fprintf(yahni, "code=%u value=%d\n", ev.code, ev.value);
